@@ -1,0 +1,346 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Road Depression Monitoring</title>
+
+  <!-- Supabase JavaScript library -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #f3f6fa;
+      color: #1f2937;
+    }
+
+    header {
+      background: #12345a;
+      color: white;
+      padding: 24px 18px;
+      text-align: center;
+    }
+
+    header h1 {
+      margin: 0 0 8px;
+      font-size: 25px;
+    }
+
+    header p {
+      margin: 0;
+      color: #dbeafe;
+    }
+
+    main {
+      max-width: 1100px;
+      margin: 25px auto;
+      padding: 0 16px;
+    }
+
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+
+    button {
+      background: #1769aa;
+      color: white;
+      border: 0;
+      padding: 11px 18px;
+      border-radius: 7px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+
+    button:hover {
+      background: #0f4f85;
+    }
+
+    #status {
+      color: #4b5563;
+      font-size: 14px;
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 15px;
+    }
+
+    .card {
+      background: white;
+      border-radius: 10px;
+      padding: 18px;
+      box-shadow: 0 2px 9px rgba(0,0,0,0.07);
+      border-top: 4px solid #1769aa;
+    }
+
+    .card h2 {
+      margin: 0 0 14px;
+      font-size: 19px;
+      color: #12345a;
+    }
+
+    .reading {
+      margin: 9px 0;
+      font-size: 14px;
+    }
+
+    .reading strong {
+      display: inline-block;
+      min-width: 100px;
+    }
+
+    .section {
+      background: white;
+      margin-top: 22px;
+      padding: 18px;
+      border-radius: 10px;
+      box-shadow: 0 2px 9px rgba(0,0,0,0.07);
+      overflow-x: auto;
+    }
+
+    .section h2 {
+      margin-top: 0;
+      color: #12345a;
+      font-size: 20px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 650px;
+    }
+
+    th, td {
+      padding: 11px;
+      text-align: center;
+      border-bottom: 1px solid #e5e7eb;
+      font-size: 13px;
+    }
+
+    th {
+      background: #eaf1f8;
+      color: #12345a;
+    }
+
+    .empty {
+      color: #6b7280;
+      padding: 20px;
+      text-align: center;
+    }
+
+    footer {
+      text-align: center;
+      color: #6b7280;
+      padding: 25px 10px;
+      font-size: 13px;
+    }
+  </style>
+</head>
+
+<body>
+  <header>
+    <h1>Road Depression Monitoring System</h1>
+    <p>ESP32 and VL53L5CX Sensor Monitoring Dashboard</p>
+  </header>
+
+  <main>
+    <div class="toolbar">
+      <div>
+        <strong>Latest Sensor Measurements</strong>
+        <div id="status">Connecting to Supabase...</div>
+      </div>
+      <button onclick="loadMeasurements()">Refresh Data</button>
+    </div>
+
+    <div class="cards" id="zoneCards">
+      <div class="empty">Loading measurements...</div>
+    </div>
+
+    <div class="section">
+      <h2>Recent Measurement History</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Date and Time</th>
+            <th>Zone</th>
+            <th>Baseline (mm)</th>
+            <th>Current (mm)</th>
+            <th>Depression (mm)</th>
+          </tr>
+        </thead>
+        <tbody id="historyBody">
+          <tr>
+            <td colspan="5" class="empty">Loading data...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+
+  <footer>
+    Road Depression Monitoring Project
+  </footer>
+
+  <script>
+    // Supabase project connection details.
+    const SUPABASE_URL =
+      "https://gzbnakyvbanozqdxahlm.supabase.co";
+
+    // Paste your project's publishable key or legacy anon key here.
+    // Never use the service_role key or DEVICE_UPLOAD_TOKEN here.
+    const SUPABASE_ANON_KEY =
+      "sb_publishable_fWVdH69YJGefy-ugRhCC8w_W9fxD9gC";
+
+    const db = window.supabase.createClient(
+      SUPABASE_URL,
+      SUPABASE_ANON_KEY
+    );
+
+    const zones = [28, 36, 37, 38, 39];
+
+    function displayNumber(value) {
+      if (value === null || value === undefined || value === "") {
+        return "—";
+      }
+
+      const number = Number(value);
+      return Number.isFinite(number) ? number.toFixed(1) : "—";
+    }
+
+    function displayDate(value) {
+      if (!value) return "—";
+
+      const date = new Date(value);
+
+      if (Number.isNaN(date.getTime())) return "—";
+
+      return date.toLocaleString();
+    }
+
+    function escapeHTML(value) {
+      return String(value ?? "").replace(/[&<>"']/g, character => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#039;"
+      })[character]);
+    }
+
+    function showLatest(record) {
+      const container = document.getElementById("zoneCards");
+
+      if (!record) {
+        container.innerHTML =
+          '<div class="empty">No measurements are available yet.</div>';
+        return;
+      }
+
+      container.innerHTML = zones.map(zone => {
+        const baseline = record[`zone_${zone}_baseline`];
+        const current = record[`zone_${zone}_current`];
+        const depression = record[`zone_${zone}_depression`];
+
+        return `
+          <div class="card">
+            <h2>Zone ${zone}</h2>
+            <div class="reading">
+              <strong>Baseline:</strong>
+              ${displayNumber(baseline)} mm
+            </div>
+            <div class="reading">
+              <strong>Current:</strong>
+              ${displayNumber(current)} mm
+            </div>
+            <div class="reading">
+              <strong>Depression:</strong>
+              ${displayNumber(depression)} mm
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function showHistory(records) {
+      const body = document.getElementById("historyBody");
+
+      if (!records || records.length === 0) {
+        body.innerHTML =
+          '<tr><td colspan="5" class="empty">No records found.</td></tr>';
+        return;
+      }
+
+      body.innerHTML = records.map(record => {
+        return zones.map(zone => `
+          <tr>
+            <td>${escapeHTML(displayDate(record.measured_at))}</td>
+            <td>${zone}</td>
+            <td>${displayNumber(record[`zone_${zone}_baseline`])}</td>
+            <td>${displayNumber(record[`zone_${zone}_current`])}</td>
+            <td>${displayNumber(record[`zone_${zone}_depression`])}</td>
+          </tr>
+        `).join("");
+      }).join("");
+    }
+
+    async function loadMeasurements() {
+      const status = document.getElementById("status");
+
+      status.textContent = "Loading data from Supabase...";
+
+      try {
+        const { data, error } = await db
+          .from("road_measurements")
+          .select("*")
+          .order("measured_at", { ascending: false })
+          .limit(20);
+
+        if (error) throw error;
+
+        if (!data || data.length === 0) {
+          showLatest(null);
+          showHistory([]);
+          status.textContent = "Connected. No measurements found yet.";
+          return;
+        }
+
+        showLatest(data[0]);
+        showHistory(data);
+
+        status.textContent =
+          "Last updated: " + new Date().toLocaleTimeString();
+
+      } catch (error) {
+        console.error("Supabase error:", error);
+
+        status.textContent =
+          "Could not load data. Check the Supabase key and table permissions.";
+
+        document.getElementById("zoneCards").innerHTML =
+          '<div class="empty">Unable to load sensor measurements.</div>';
+
+        document.getElementById("historyBody").innerHTML =
+          '<tr><td colspan="5" class="empty">Unable to load history.</td></tr>';
+      }
+    }
+
+    loadMeasurements();
+
+    // Automatically refresh the dashboard every 30 seconds.
+    setInterval(loadMeasurements, 30000);
+  </script>
+</body>
+</html>
